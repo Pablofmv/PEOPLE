@@ -4,6 +4,11 @@ using Models;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.RateLimiting;
+using System.Security.Claims;
 using Npgsql;
 
 namespace Controllers;
@@ -25,6 +30,7 @@ public class AuthController : ControllerBase
     }
 
     [HttpPost("register")]
+    [EnableRateLimiting("register")]
     public async Task<IActionResult> Register(
         RegisterRequest request
     )
@@ -74,4 +80,98 @@ public class AuthController : ControllerBase
         });
 
     }
+
+
+    [HttpPost("login")]
+    [EnableRateLimiting("login")]
+    public async Task<IActionResult> login (
+        LoginRequest request
+    )
+    {
+        var email = request.Email.Trim().ToLowerInvariant();
+
+        var user = await _db.Users 
+            .AsNoTracking()
+            .FirstOrDefaultAsync(u => u.Email == email);
+        
+        if (user == null)
+        {
+            return Unauthorized("Invalid credentials.");
+        }
+
+        var result = _passwordHasher.VerifyHashedPassword(
+            user,
+            user.PasswordHash,
+            request.Password
+        );
+
+        if (result == PasswordVerificationResult.Failed)
+        {
+            return Unauthorized("Invalid credentials.");
+        }
+
+        await SignInUserAsync(user);
+
+        return Ok(new {
+            user.Id,
+            user.Email
+        });
+    }
+
+    [Authorize]
+    [HttpGet("me")]
+    public IActionResult Me()
+    {
+        var userId = User.FindFirstValue(
+            ClaimTypes.NameIdentifier
+        );
+
+        return Ok(new{
+            Id = userId
+        });
+
+    }
+
+
+    [Authorize]
+    [HttpPost("logout")]
+    public async Task<IActionResult> Logout()
+    {
+        await HttpContext.SignOutAsync(
+            CookieAuthenticationDefaults.AuthenticationScheme
+        );
+
+        return NoContent();
+    }
+
+    private async Task SignInUserAsync(User user)
+    {
+        var claims = new List<Claim>
+        {
+            new Claim(
+                ClaimTypes.NameIdentifier,
+                user.Id.ToString()
+            )
+        };
+
+        var identity = new ClaimsIdentity(
+            claims,
+            CookieAuthenticationDefaults.AuthenticationScheme
+        );
+
+        var principal = new ClaimsPrincipal(identity);
+
+        var properties = new AuthenticationProperties
+        {
+            IsPersistent = true,
+            ExpiresUtc = DateTimeOffset.UtcNow.AddDays(60)
+        };
+
+        await HttpContext.SignInAsync(
+            CookieAuthenticationDefaults.AuthenticationScheme,
+            principal,
+            properties
+        );
+    }
+
 }
