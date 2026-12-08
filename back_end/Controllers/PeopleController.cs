@@ -3,9 +3,12 @@ using DTOs;
 using Models;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.Authorization;
+using System.Security.Claims;
 
 namespace Controllers;
 
+[Authorize]
 [ApiController]
 [Route("people")]
 public class PeopleController: ControllerBase
@@ -29,6 +32,7 @@ public class PeopleController: ControllerBase
 
         var person = new Person 
         {
+            UserId = GetUserId(),
             Name = request.Name.Trim(),
             Notes = request.Notes.Trim()
         };
@@ -63,7 +67,11 @@ public class PeopleController: ControllerBase
             return BadRequest("Invalid page size.");
         }
 
-        var query = _db.People.AsNoTracking();
+        var userId = GetUserId();
+
+        var query = _db.People
+            .AsNoTracking()
+            .Where(p => p.UserId == userId);
 
         if (!string.IsNullOrWhiteSpace(search))
         {
@@ -98,9 +106,12 @@ public class PeopleController: ControllerBase
     [HttpGet("{id:guid}")]
     public async Task<IActionResult> GetPerson(Guid id)
     {
+
+        var userId = GetUserId();
+
         var person = await _db.People
             .AsNoTracking()
-            .Where(p => p.Id == id)
+            .Where(p => p.Id == id && p.UserId == userId)
             .Select(p => new PersonDetailResponse(
                 p.Id,
                 p.Name,
@@ -127,7 +138,10 @@ public class PeopleController: ControllerBase
             return BadRequest("Name is required");
         }
 
-        var person = await _db.People.FindAsync(id);
+        var userId = GetUserId();
+
+        var person = await _db.People
+            .FirstOrDefaultAsync(p => p.Id == id && p.UserId == userId);
 
         if (person == null)
         {
@@ -152,8 +166,11 @@ public class PeopleController: ControllerBase
     [HttpDelete("{id:guid}")]
     public async Task<IActionResult> DeletePerson(Guid id)
     {
+
+        var userId = GetUserId();
+
         var deleted = await _db.People
-            .Where(p => p.Id == id)
+            .Where(p => p.Id == id && p.UserId == userId)
             .ExecuteDeleteAsync();
         
         if (deleted == 0)
@@ -163,4 +180,13 @@ public class PeopleController: ControllerBase
 
         return NoContent();
     }
+
+
+    private Guid GetUserId()
+    {
+        return Guid.Parse(
+            User.FindFirstValue(ClaimTypes.NameIdentifier)!
+        );
+    }
+
 }
