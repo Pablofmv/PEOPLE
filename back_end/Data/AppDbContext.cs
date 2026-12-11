@@ -30,4 +30,5 @@ public class AppDbContext: DbContext
             .HasForeignKey(p => p.UserId);
         
     }
+    
 }
